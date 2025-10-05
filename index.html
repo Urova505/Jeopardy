@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Jeopardy — Домашние животные (двух игроков, офлайн)</title>
+<style>
+  :root{
+    --bg:#071a3a;
+    --card:#0b2b56;
+    --accent:#ffd54f;
+    --text:#ffffff;
+    --muted:#a9b7c6;
+    --disabled:#394b61;
+    --modal-bg: rgba(4,10,20,0.85);
+    --active-border: #ffcf6b;
+  }
+  html,body{height:100%;margin:0;font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;background: linear-gradient(180deg,var(--bg), #04203a 80%);color:var(--text);}
+  .wrap{max-width:1180px;margin:20px auto;padding:16px}
+  header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+  h1{margin:0;font-size:20px}
+  .muted{color:var(--muted);font-size:0.9rem}
+
+  /* Игроки */
+  .players{display:flex;gap:12px;align-items:center}
+  .player{background:var(--card);padding:10px 12px;border-radius:10px;min-width:180px;display:flex;flex-direction:column;gap:8px}
+  .player.active{box-shadow:0 4px 18px rgba(255,207,107,0.12);border:2px solid var(--active-border)}
+  .player .name{display:flex;gap:8px;align-items:center}
+  .player input.nameInput{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--text);padding:6px;border-radius:6px}
+  .score{font-weight:800;font-size:20px}
+  .player .small{font-size:0.85rem;color:var(--muted)}
+  .player button.smallBtn{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--text);padding:6px 8px;border-radius:8px;cursor:pointer}
+
+  /* Контролы */
+  .controls{display:flex;gap:8px;align-items:center}
+  button.primary{background:var(--accent);color:#001;border:none;padding:8px 12px;border-radius:8px;font-weight:700;cursor:pointer}
+  button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--text);padding:6px 10px;border-radius:8px}
+
+  /* Доска */
+  .board{display:grid;grid-template-columns: repeat(5, 1fr);gap:8px;margin-top:14px}
+  .category{background:transparent;border-radius:8px;padding:12px;text-align:center;font-weight:800;font-size:0.98rem;color:var(--accent);border:2px solid rgba(255,255,255,0.03);min-height:56px;display:flex;align-items:center;justify-content:center}
+  .cell{background:linear-gradient(180deg,#0b2b56 0%, #073056 100%);border-radius:8px;height:76px;display:flex;align-items:center;justify-content:center;font-size:1.2rem;font-weight:800;cursor:pointer;transition:transform .12s ease, box-shadow .12s ease;box-shadow: 0 4px 8px rgba(2,6,20,0.4);user-select:none}
+  .cell:hover{transform:translateY(-4px)}
+  .cell[aria-disabled="true"]{background:var(--disabled);cursor:default;transform:none;box-shadow:none;color:rgba(255,255,255,0.8)}
+
+  /* Модал */
+  .modal-overlay{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:var(--modal-bg);z-index:1000;padding:20px}
+  .modal{background:linear-gradient(180deg,#07223f,#062a48);border-radius:12px;padding:18px;width:100%;max-width:780px;box-shadow:0 20px 40px rgba(2,6,20,0.6)}
+  .meta{display:flex;justify-content:space-between;align-items:center}
+  .modal h2{margin:0;font-size:18px}
+  .modal p{margin:10px 0;color:var(--muted);line-height:1.4}
+  .answer{margin-top:12px;padding:12px;background:rgba(255,255,255,0.03);border-radius:8px;font-weight:700;display:none}
+  .modal .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+
+  @media (max-width:780px){.board{gap:6px}.cell{height:64px;font-size:1rem}.category{font-size:0.9rem;padding:8px}}
+</style>
+</head>
+<body>
+  <div class="wrap" role="application" aria-label="Jeopardy Домашние животные (2 игрока)">
+    <header>
+      <div>
+        <h1>Jeopardy — Домашние животные (2 игрока)</h1>
+        <div class="muted">Нажмите на ячейку, чтобы открыть вопрос. Логика подсчёта — автоматическая. Файл автономен, работает офлайн.</div>
+      </div>
+
+      <div style="display:flex;gap:12px;align-items:center">
+        <div class="players" id="playersContainer">
+          <!-- Игроки будут отрисованы скриптом -->
+        </div>
+        <div class="controls">
+          <button class="ghost" id="switchPlayerBtn" title="Сменить активного игрока">Сменить игрока</button>
+          <button class="ghost" id="resetBtn">Сбросить игру</button>
+        </div>
+      </div>
+
+    </header>
+
+    <section id="game" class="board" aria-label="Игровая доска"></section>
+  </div>
+
+  <!-- Модальное окно -->
+  <div id="overlay" class="modal-overlay" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal" role="document">
+      <div class="meta">
+        <h2 id="modalCategory">Категория</h2>
+        <div id="modalValue" class="muted">100</div>
+      </div>
+      <p id="modalQuestion">Вопрос</p>
+
+      <div class="answer" id="modalAnswer" aria-live="polite"></div>
+
+      <div style="display:flex;gap:8px;margin-top:12px;justify-content:flex-end;align-items:center">
+        <button id="showAnswerBtn" class="primary">Показать ответ</button>
+      </div>
+
+      <div class="actions" id="answerActions" style="display:none;margin-top:12px">
+        <button id="correctBtn" class="primary">Правильно</button>
+        <button id="wrongBtn" class="ghost">Неверно</button>
+        <button id="passBtn" class="ghost">Передать другому</button>
+        <button id="closeBtn" class="ghost">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+/*
+  Обновлённая версия с понятным подсчётом очков и автоматикой для двух игроков.
+  Алгоритм подсчёта (упрощённый Jeopardy):
+  - При выборе ячейки активный игрок получает право отвечать.
+  - Нажатие "Правильно" добавляет стоимость вопроса активному игроку, ячейка считается сыгранной. (Игрок сохраняет ход.)
+  - Нажатие "Неверно" вычитает стоимость вопроса из очков активного игрока, ячейка считается сыгранной, ход переходит к другому игроку.
+  - Нажатие "Передать другому" переключит ход на другого игрока, но ячейка останется доступной (чтобы второй игрок мог попытаться ответить).
+  - "Закрыть" просто закрывает модал (если нужно отменить без изменения очков).
+*/
+
+// Данные — категории и вопросы (все офлайн в этом файле)
+const categories = [
+  { title: 'Собаки', q:[
+    {value:100, question:'Какая собака считается одной из самых маленьких пород в мире?', answer:'Чихуахуа'},
+    {value:200, question:'Как называется собачья работа по поиску людей при лавинах и обрушениях?', answer:'Поиск и спасение (кинологическая служба)'},
+    {value:300, question:'Какая порода часто используется как собака-пастух и известна своей сообразительностью?', answer:'Бордер-колли'},
+    {value:400, question:'У какой породы выдающиеся складки и коренастая морда — популярны в городе?', answer:'Французский бульдог'},
+    {value:500, question:'Какое заболевание суставов часто выявляют у больших пород собак?', answer:'Дисплазия тазобедренного сустава'}
+  ]},
+  { title: 'Кошки', q:[
+    {value:100, question:'Как обычно называют котёнка до достижения полугода?', answer:'Котёнок'},
+    {value:200, question:'Какая порода известна загнутыми ушами?', answer:'Скоттиш-фолд'},
+    {value:300, question:'Как называется процесс ухода кошки за шерстью путём вылизывания?', answer:'Груминг (вылизывание)'},
+    {value:400, question:'Какой белок отвечает за структуру шерсти?', answer:'Кератин'},
+    {value:500, question:'Как называется орган, с помощью которого кошки анализируют феромоны?', answer:'Якобсонов орган'}
+  ]},
+  { title: 'Птицы', q:[
+    {value:100, question:'Какой маленький попугай часто содержат как первый домашний питомец?', answer:'Волнистый попугайчик'},
+    {value:200, question:'Как называется период, когда птица теряет старые перья и отращивает новые?', answer:'Линька'},
+    {value:300, question:'Как называют искусственное вскармливание птенцов человеком?', answer:'Ручное вскармливание'},
+    {value:400, question:'Какая птица славится способностью имитировать речь?', answer:'Жако (серый попугай)'},
+    {value:500, question:'Какой параметр особенно важен при содержании попугаев — связанный с когнитивной нагрузкой?', answer:'Социальная стимуляция и игрушки'}
+  ]},
+  { title: 'Грызуны', q:[
+    {value:100, question:'Какой маленький грызун часто выбирается первым питомцем у ребёнка?', answer:'Хомяк'},
+    {value:200, question:'Как называется домашняя "морская свинка"?', answer:'Морская свинка'},
+    {value:300, question:'Что важно для здоровья грызунов — хомяков и дегу?', answer:'Достаточная физическая активность (колесо, пространство)'},
+    {value:400, question:'Какой умный грызун часто содержат как питомца и используют в исследованиях?', answer:'Крыса'},
+    {value:500, question:'Как называется проблема чрезмерного роста резцов у грызунов?', answer:'Малокклюзия (неправильный прикус резцов)'}
+  ]},
+  { title: 'Разное', q:[
+    {value:100, question:'Кто ухаживает за животными в приютах?', answer:'Сотрудник приюта или волонтёр'},
+    {value:200, question:'Что важно смотреть в составе корма?', answer:'Источник белка и отсутствие чрезмерных наполнителей'},
+    {value:300, question:'Какая вакцина обязательна для собак (часто по закону)?', answer:'Вакцина против бешенства'},
+    {value:400, question:'Какой анализ крови важен для оценки функции почек у животных?', answer:'Уровень креатинина и мочевины'},
+    {value:500, question:'Что такое кастрация?', answer:'Хирургическая стерилизация для предотвращения размножения'}
+  ]}
+];
+
+// Состояние игроков
+const players = [ {name:'Игрок 1', score:0}, {name:'Игрок 2', score:0} ];
+let activePlayer = 0; // индекс текущего игрока
+let currentQuestion = null; // {catIndex, qIndex, cellEl}
+
+// Элементы
+const gameEl = document.getElementById('game');
+const playersContainer = document.getElementById('playersContainer');
+const overlay = document.getElementById('overlay');
+const modalCategory = document.getElementById('modalCategory');
+const modalValue = document.getElementById('modalValue');
+const modalQuestion = document.getElementById('modalQuestion');
+const modalAnswer = document.getElementById('modalAnswer');
+const showAnswerBtn = document.getElementById('showAnswerBtn');
+const answerActions = document.getElementById('answerActions');
+const correctBtn = document.getElementById('correctBtn');
+const wrongBtn = document.getElementById('wrongBtn');
+const passBtn = document.getElementById('passBtn');
+const closeBtn = document.getElementById('closeBtn');
+const resetBtn = document.getElementById('resetBtn');
+const switchPlayerBtn = document.getElementById('switchPlayerBtn');
+
+// Построение интерфейса игроков
+function renderPlayers(){
+  playersContainer.innerHTML = '';
+  players.forEach((pl, idx)=>{
+    const pEl = document.createElement('div');
+    pEl.className = 'player' + (idx===activePlayer? ' active':'');
+
+    // имя (редактируемое)
+    const nameRow = document.createElement('div');
+    nameRow.className = 'name';
+    const nameInput = document.createElement('input');
+    nameInput.value = pl.name;
+    nameInput.className = 'nameInput';
+    nameInput.addEventListener('input', (e)=>{ players[idx].name = e.target.value; });
+
+    nameRow.appendChild(nameInput);
+    pEl.appendChild(nameRow);
+
+    // счёт
+    const scoreEl = document.createElement('div');
+    scoreEl.className = 'score';
+    scoreEl.textContent = pl.score;
+    pEl.appendChild(scoreEl);
+
+    const small = document.createElement('div');
+    small.className = 'small muted';
+    small.textContent = idx===activePlayer? 'Активный игрок':'';
+    pEl.appendChild(small);
+
+    // кнопки коррекции счета
+    const controls = document.createElement('div');
+    controls.style.display = 'flex'; controls.style.gap = '6px'; controls.style.marginTop='6px';
+    const adjBtn = document.createElement('button');
+    adjBtn.textContent = '+/−'; adjBtn.className = 'smallBtn';
+    adjBtn.title = 'Отрегулировать очки (введите число, например: 100 или -50)';
+    adjBtn.addEventListener('click', ()=>{
+      const val = prompt('Введите число для коррекции очков (положительное — добавить, отрицательное — вычесть):', '0');
+      if (val === null) return;
+      const n = Number(val);
+      if (Number.isNaN(n)) return alert('Некорректное число');
+      players[idx].score += n; updatePlayersUI();
+    });
+    controls.appendChild(adjBtn);
+
+    // кнопка сделать этого игрока активным
+    const makeActive = document.createElement('button');
+    makeActive.textContent = 'Сделать активным'; makeActive.className = 'smallBtn';
+    makeActive.addEventListener('click', ()=>{ activePlayer = idx; updatePlayersUI(); });
+    controls.appendChild(makeActive);
+
+    pEl.appendChild(controls);
+
+    playersContainer.appendChild(pEl);
+  });
+}
+
+function updatePlayersUI(){
+  // обновить DOM: перерисуем игроков (простая реализация)
+  renderPlayers();
+}
+
+// Построить доску: сначала категории, потом клетки
+function buildBoard(){
+  gameEl.innerHTML = '';
+  // категории
+  for (let c=0;c<categories.length;c++){
+    const catEl = document.createElement('div'); catEl.className='category'; catEl.textContent = categories[c].title; gameEl.appendChild(catEl);
+  }
+  const values = [100,200,300,400,500];
+  for (let row=0; row<values.length; row++){
+    for (let c=0;c<categories.length;c++){
+      const cell = document.createElement('button');
+      cell.className = 'cell';
+      cell.type='button';
+      cell.dataset.cat = c;
+      cell.dataset.row = row;
+      cell.dataset.played = 'false';
+      cell.setAttribute('aria-disabled','false');
+      cell.innerText = values[row];
+      cell.addEventListener('click', onCellClick);
+      gameEl.appendChild(cell);
+    }
+  }
+}
+
+// Клик по ячейке — открываем модал и блокируем дальнейшие клики на эту ячейку до решения
+function onCellClick(e){
+  const el = e.currentTarget;
+  if (el.dataset.played === 'true') return; // уже сыграна
+  // Если другой вопрос открыт — блокируем
+  if (currentQuestion) return;
+
+  const catIndex = Number(el.dataset.cat);
+  const rowIndex = Number(el.dataset.row);
+  const qObj = categories[catIndex].q[rowIndex];
+  if (!qObj) return;
+
+  // Устанавливаем текущее
+  currentQuestion = {catIndex, rowIndex, cellEl: el, value:qObj.value};
+
+  // Отобразим модал
+  modalCategory.textContent = categories[catIndex].title;
+  modalValue.textContent = qObj.value;
+  modalQuestion.textContent = qObj.question;
+  modalAnswer.textContent = qObj.answer;
+  modalAnswer.style.display = 'none';
+
+  // настройки кнопок
+  showAnswerBtn.disabled = false;
+  answerActions.style.display = 'none';
+
+  overlay.style.display = 'flex'; overlay.setAttribute('aria-hidden','false');
+}
+
+// Показать ответ — после этого доступна оценка
+showAnswerBtn.addEventListener('click', ()=>{
+  modalAnswer.style.display = 'block';
+  showAnswerBtn.disabled = true;
+  answerActions.style.display = 'flex';
+});
+
+// Обработка правильного ответа
+correctBtn.addEventListener('click', ()=>{
+  if (!currentQuestion) return;
+  const val = Number(currentQuestion.value);
+  players[activePlayer].score += val;
+  markCellPlayed(currentQuestion.cellEl);
+  // По правилам Jeopardy — игрок сохраняет ход при правильном ответе
+  // (Оставляем activePlayer без изменений)
+  currentQuestion = null;
+  updatePlayersUI();
+  closeModal();
+});
+
+// Обработка неправильного ответа
+wrongBtn.addEventListener('click', ()=>{
+  if (!currentQuestion) return;
+  const val = Number(currentQuestion.value);
+  players[activePlayer].score -= val;
+  markCellPlayed(currentQuestion.cellEl);
+  // Передаём ход другому игроку
+  activePlayer = 1 - activePlayer;
+  currentQuestion = null;
+  updatePlayersUI();
+  closeModal();
+});
+
+// Передать право другому игроку (ячейка остаётся доступной)
+passBtn.addEventListener('click', ()=>{
+  if (!currentQuestion) return;
+  // Просто переключаем активного игрока, не помечая клетку сыгранной
+  activePlayer = 1 - activePlayer;
+  updatePlayersUI();
+  // Закроем модал — другой игрок может выбрать ту же ячейку снова
+  currentQuestion = null;
+  closeModal();
+});
+
+// Закрытие модального окна без изменений
+closeBtn.addEventListener('click', ()=>{
+  // Если пользователь закрыл окно — не помечаем клетку сыгранной, просто снимаем текущую
+  currentQuestion = null;
+  closeModal(true);
+});
+
+// Пометить клетку как сыгранную
+function markCellPlayed(cell){
+  cell.dataset.played = 'true';
+  cell.setAttribute('aria-disabled','true');
+  cell.style.pointerEvents = 'none';
+  cell.textContent = '—';
+}
+
+// Закрыть модал и восстановить фокус
+function closeModal(justClose=false){
+  overlay.style.display = 'none'; overlay.setAttribute('aria-hidden','true');
+  modalAnswer.style.display = 'none';
+  showAnswerBtn.disabled = false;
+  answerActions.style.display = 'none';
+}
+
+// Смена активного игрока вручную
+switchPlayerBtn.addEventListener('click', ()=>{ activePlayer = 1 - activePlayer; updatePlayersUI(); });
+
+// Сброс игры
+resetBtn.addEventListener('click', ()=>{
+  if (!confirm('Сбросить игру? Очки обнулятся, все ячейки станут доступными.')) return;
+  players.forEach(p=>p.score=0);
+  activePlayer = 0;
+  currentQuestion = null;
+  buildBoard();
+  updatePlayersUI();
+});
+
+// Закрытие по Esc и клик по оверлею
+overlay.addEventListener('click', (e)=>{ if (e.target === overlay) { currentQuestion = null; closeModal(true); } });
+document.addEventListener('keydown', (e)=>{ if (e.key === 'Escape' && overlay.style.display === 'flex') { currentQuestion = null; closeModal(true); } });
+
+// Инициализация
+buildBoard(); renderPlayers();
+
+// Обновляем UI игроков — нужна синхронизация очков после действий
+function updatePlayersUI(){
+  renderPlayers();
+}
+</script>
+</body>
+</html>
